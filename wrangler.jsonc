@@ -5,17 +5,27 @@
   "compatibility_date": "2026-12-20",
   "workers_dev": false,
   "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "homeexchange.apps49.com",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./public/",
     "binding": "ASSETS",
-    "run_worker_first": ["/local-data/*", "/data/*"]
+    "run_worker_first": true
   },
+  "kv_namespaces": [
+    {
+      "binding": "VIEWER_DATA",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+    }
+  ],
   "observability": {
     "enabled": true,
     "traces": {
       "enabled": true
     }
   }
-  // Future Apps49 host, after an explicit deploy decision and access control:
-  // "routes": [{ "pattern": "homeexchange.apps49.com", "custom_domain": true }]
 }

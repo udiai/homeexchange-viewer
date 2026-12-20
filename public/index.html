@@ -59,6 +59,10 @@
 
     <main class="main">
       <h1>🏠 HomeExchange Request Viewer</h1>
+      <div class="toolbar">
+        <button id="updateData" type="button">Update data</button>
+        <span class="help" id="updateStatus"></span>
+      </div>
 
       <label class="uploader">
         <span>Upload your HomeExchange Excel file</span>
@@ -100,7 +104,10 @@
         <div class="table-wrap">
           <table id="dataTable"></table>
         </div>
-        <button id="downloadCsv" type="button">📥 Download as CSV</button>
+        <div class="toolbar">
+          <button id="downloadCsv" type="button">📥 Download as CSV</button>
+          <button id="downloadExcel" type="button">Download as Excel</button>
+        </div>
       </section>
 
       <section id="detailsSection" hidden>

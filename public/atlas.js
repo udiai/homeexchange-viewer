@@ -251,6 +251,46 @@ export function dateBounds(requests) {
   };
 }
 
+export const TABLE_EXPORT_COLUMNS = [
+  ["Name", "name", "text"],
+  ["City", "city", "text"],
+  ["Country", "country", "text"],
+  ["From Date", "start", "date"],
+  ["Until Date", "end", "date"],
+  ["Nights", "nights", "number"],
+  ["Bedroom", "bedroom", "number"],
+  ["Bathrooms", "bathrooms", "number"],
+  ["Max People", "maxPeople", "number"],
+  ["Sqr Meters", "sqrMeters", "number"],
+  ["Stars", "stars", "number"],
+  ["Points", "points", "number"],
+  ["Reciprocal", "reciprocal", "text"],
+  ["Link", "link", "link"],
+  ["Status", "status", "text"],
+  ["Direction", "direction", "text"],
+  ["Type", "type", "text"],
+  ["Type Inferred", "typeInferred", "text"],
+  ["Guests", "guests", "number"],
+  ["Started By", "startedBy", "text"],
+  ["Last Message", "lastMessage", "date"],
+  ["Conversation", "conversationLink", "link"],
+  ["Photo", "photo", "link"],
+  ["Message", "message", "text"],
+  ["Cleaning Fee", "cleaningFee", "text"],
+];
+
+export function excelCellValue(row, key, kind) {
+  const value = row[key];
+  if (kind === "date") return value || "";
+  if (kind === "number") {
+    if (value === null || value === undefined || value === "") return "";
+    const number = Number(value);
+    return Number.isNaN(number) ? "" : number;
+  }
+  if (key === "typeInferred") return value ? "Yes" : "No";
+  return value === null || value === undefined ? "" : value;
+}
+
 export function toCsv(requests) {
   const columns = [
     ["Name", "name"],

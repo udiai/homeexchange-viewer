@@ -3,9 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   applyFilters,
+  excelCellValue,
   loadBackupJson,
   normalizeBackup,
   stayOverlapsRange,
+  TABLE_EXPORT_COLUMNS,
 } from "../public/atlas.js";
 
 const sample = JSON.parse(
@@ -56,4 +58,43 @@ test("Atlas fields map onto the old table columns", () => {
 test("sample requests keep conversation links for timeline actions", () => {
   const { requests } = normalizeBackup(loadBackupJson(sample));
   assert.equal(requests.every((row) => row.conversationLink.startsWith("https://example.com/conversations/")), true);
+});
+
+test("Excel export uses table columns, dates, numbers, and links", () => {
+  const { requests } = normalizeBackup(loadBackupJson(sample));
+  const alex = requests.find((row) => row.name === "Alex Sample");
+  assert.deepEqual(
+    TABLE_EXPORT_COLUMNS.map(([label]) => label),
+    [
+      "Name",
+      "City",
+      "Country",
+      "From Date",
+      "Until Date",
+      "Nights",
+      "Bedroom",
+      "Bathrooms",
+      "Max People",
+      "Sqr Meters",
+      "Stars",
+      "Points",
+      "Reciprocal",
+      "Link",
+      "Status",
+      "Direction",
+      "Type",
+      "Type Inferred",
+      "Guests",
+      "Started By",
+      "Last Message",
+      "Conversation",
+      "Photo",
+      "Message",
+      "Cleaning Fee",
+    ],
+  );
+  assert.equal(excelCellValue(alex, "start", "date"), "2026-06-01");
+  assert.equal(excelCellValue(alex, "nights", "number"), 9);
+  assert.equal(excelCellValue(alex, "link", "link"), "https://example.com/homes/sample-lisbon");
+  assert.equal(excelCellValue(alex, "conversationLink", "link"), "https://example.com/conversations/sample-1001");
 });

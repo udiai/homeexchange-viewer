@@ -136,6 +136,16 @@ select {
   margin: 0 0 1rem;
 }
 
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0.4rem 0 0.8rem;
+}
+
+.toolbar button { margin-top: 0; }
+
 .uploader {
   display: flex;
   flex-direction: column;

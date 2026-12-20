@@ -4,6 +4,8 @@ import {
   excelRowsToBackup,
   loadBackupJson,
   normalizeBackup,
+  TABLE_EXPORT_COLUMNS,
+  excelCellValue,
   toCsv,
   uniqueSorted,
 } from "./atlas.js";
@@ -46,6 +48,9 @@ const els = {
   undatedBox: document.getElementById("undatedBox"),
   undatedTable: document.getElementById("undatedTable"),
   downloadCsv: document.getElementById("downloadCsv"),
+  downloadExcel: document.getElementById("downloadExcel"),
+  updateData: document.getElementById("updateData"),
+  updateStatus: document.getElementById("updateStatus"),
   fileInput: document.getElementById("fileInput"),
   filterNote: document.getElementById("filterNote"),
   detailsSection: document.getElementById("detailsSection"),
@@ -455,6 +460,81 @@ function render() {
     link.click();
     URL.revokeObjectURL(url);
   };
+  els.downloadExcel.onclick = () => downloadExcel(rows);
+}
+
+function downloadExcel(rows) {
+  if (!window.XLSX) {
+    showBanner("Excel library is still loading. Try again in a moment.", "warn");
+    return;
+  }
+  const sheet = {};
+  TABLE_EXPORT_COLUMNS.forEach(([label], columnIndex) => {
+    const cell = XLSX.utils.encode_cell({ r: 0, c: columnIndex });
+    sheet[cell] = { t: "s", v: label };
+  });
+  rows.forEach((row, rowIndex) => {
+    TABLE_EXPORT_COLUMNS.forEach(([, key, kind], columnIndex) => {
+      const cell = XLSX.utils.encode_cell({ r: rowIndex + 1, c: columnIndex });
+      const value = excelCellValue(row, key, kind);
+      if (kind === "date" && value) {
+        sheet[cell] = { t: "d", v: new Date(`${value}T00:00:00Z`), z: "yyyy-mm-dd" };
+      } else if (kind === "number" && value !== "") {
+        sheet[cell] = { t: "n", v: value };
+      } else if (kind === "link" && value) {
+        sheet[cell] = { t: "s", v: String(value), l: { Target: String(value), Tooltip: String(value) } };
+      } else {
+        sheet[cell] = { t: "s", v: value === "" ? "" : String(value) };
+      }
+    });
+  });
+  sheet["!ref"] = XLSX.utils.encode_range({
+    s: { r: 0, c: 0 },
+    e: { r: rows.length, c: TABLE_EXPORT_COLUMNS.length - 1 },
+  });
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, "Requests");
+  const stamp = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(workbook, `homeexchange_requests_${stamp}.xlsx`, { cellDates: true });
+}
+
+async function updateData() {
+  els.updateStatus.textContent = "Updating…";
+  try {
+    const refresh = await fetch("/api/refresh", { method: "POST", cache: "no-store" });
+    const result = await refresh.json().catch(() => ({}));
+    if (!refresh.ok) {
+      const message = result.error || "Could not update the data.";
+      els.updateStatus.textContent = message;
+      showBanner(message, refresh.status === 404 ? "warn" : "error");
+      if (refresh.status === 404 && /hosted backup/i.test(message)) {
+        await loadDefaultData();
+      }
+      return;
+    }
+
+    const dataResponse = await fetch("/api/data", { cache: "no-store" });
+    if (dataResponse.ok) {
+      const payload = await dataResponse.json();
+      applyLoadedBackup(payload, "exchange-atlas-live-backup.json", false);
+    } else {
+      await loadDefaultData();
+    }
+    const changedText = result.changed ? "The data changed." : "The data was already up to date.";
+    const message = `Loaded ${result.count} requests. ${changedText}`;
+    els.updateStatus.textContent = message;
+    showBanner(`✅ ${message}`);
+  } catch (error) {
+    try {
+      await loadDefaultData();
+      const message = `Reloaded the current data. ${state.requests.length} requests are loaded.`;
+      els.updateStatus.textContent = message;
+      showBanner(message, "warn");
+    } catch (reloadError) {
+      els.updateStatus.textContent = error.message;
+      showBanner(`❌ ${error.message}`, "error");
+    }
+  }
 }
 
 function applyLoadedBackup(payload, sourceLabel, isSample) {
@@ -521,6 +601,7 @@ async function loadDefaultData() {
     return;
   }
   const candidates = [
+    ["/api/data", "exchange-atlas-live-backup.json", false],
     ["/local-data/exchange-atlas-live-backup.json", "exchange-atlas-live-backup.json", false],
     ["./sample-exchange-atlas.json", "sample-exchange-atlas.json", true],
   ];
@@ -565,6 +646,9 @@ for (const element of [els.rangeStart, els.rangeEnd, els.includeUndated, els.sea
   element.addEventListener("change", render);
 }
 
+els.updateData.addEventListener("click", () => {
+  updateData();
+});
 els.countrySearch.addEventListener("input", renderCountryMenu);
 els.sidebarToggle.addEventListener("click", () => {
   els.sidebar.classList.toggle("collapsed");

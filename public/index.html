@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HomeExchange Request Viewer</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./vendor/plotly.min.js" defer></script>
+    <script src="./vendor/xlsx.full.min.js" defer></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <aside class="sidebar" id="sidebar">
+      <button class="sidebar-toggle" id="sidebarToggle" type="button">Filters</button>
+      <section>
+        <h2>📅 Filter by Date</h2>
+        <label class="field-label" for="rangeStart">Show requests between:</label>
+        <div class="date-range">
+          <input id="rangeStart" type="date" />
+          <span>–</span>
+          <input id="rangeEnd" type="date" />
+        </div>
+        <p class="help">
+          A stay is shown when any of its dates overlap this range, including stays that start earlier or end later.
+        </p>
+        <label class="check">
+          <input id="includeUndated" type="checkbox" checked />
+          Keep requests with no dates visible
+        </label>
+      </section>
+
+      <section>
+        <h2>🌍 Filter by Country</h2>
+        <label class="field-label" for="countrySearch">Choose countries:</label>
+        <div class="chip-box" id="countryChips"></div>
+        <input id="countrySearch" type="search" placeholder="Add a country" />
+        <div class="chip-menu" id="countryMenu" hidden></div>
+      </section>
+
+      <section>
+        <h2>More filters</h2>
+        <label class="field-label">Status</label>
+        <div class="chip-box compact" id="statusChips"></div>
+        <label class="field-label">Direction</label>
+        <div class="chip-box compact" id="directionChips"></div>
+        <label class="field-label">Exchange type</label>
+        <div class="chip-box compact" id="typeChips"></div>
+        <label class="field-label" for="searchBox">Search name, city, or home</label>
+        <input id="searchBox" type="search" />
+      </section>
+
+      <section id="savedExtras" hidden>
+        <h2>Saved backup extras</h2>
+        <div id="customLinks"></div>
+        <p class="help" id="ratingsNote"></p>
+      </section>
+    </aside>
+
+    <main class="main">
+      <h1>🏠 HomeExchange Request Viewer</h1>
+      <div class="toolbar">
+        <button id="updateData" type="button">Update data</button>
+        <span class="help" id="updateStatus"></span>
+      </div>
+
+      <label class="uploader">
+        <span>Upload your HomeExchange Excel file</span>
+        <input id="fileInput" type="file" accept=".xlsx,.xls,.json,application/json" />
+      </label>
+      <p class="help">
+        The current Exchange Atlas backup loads automatically when it is on this computer.
+        Uploading another Excel or JSON file is optional.
+      </p>
+
+      <div id="banner" class="banner" hidden></div>
+
+      <div class="metrics" id="metrics" hidden>
+        <div><span>Total Requests</span><strong id="metricTotal">0</strong></div>
+        <div><span>Countries</span><strong id="metricCountries">0</strong></div>
+        <div><span>Date Range</span><strong id="metricRange">—</strong></div>
+      </div>
+      <p class="help" id="filterNote"></p>
+
+      <section>
+        <h2>📊 Timeline View</h2>
+        <p class="help">Left-click a bar to jump to its data table row. Right-click a bar to show that row or open the HomeExchange conversation.</p>
+        <div id="timeline" class="timeline"></div>
+        <div id="timelineMenu" class="timeline-menu" hidden>
+          <button type="button" data-action="show-row">Show in data table</button>
+          <button type="button" data-action="open-conversation">Open conversation</button>
+        </div>
+        <div id="undatedBox" hidden>
+          <h3>Requests without dates</h3>
+          <p class="help">These requests stay visible because they have no stay window yet.</p>
+          <div class="table-wrap">
+            <table id="undatedTable"></table>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>📋 Data Table</h2>
+        <div class="table-wrap">
+          <table id="dataTable"></table>
+        </div>
+        <div class="toolbar">
+          <button id="downloadCsv" type="button">📥 Download as CSV</button>
+          <button id="downloadExcel" type="button">Download as Excel</button>
+        </div>
+      </section>
+
+      <section id="detailsSection" hidden>
+        <h2>🏡 Request details</h2>
+        <label class="field-label" for="detailSelect">Open a request to see the photo, full message, and links</label>
+        <select id="detailSelect"></select>
+        <div class="details" id="details"></div>
+      </section>
+    </main>
+  </body>
+</html>

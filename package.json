@@ -1,0 +1,10 @@
+{
+  "name": "homeexchange-viewer",
+  "private": true,
+  "type": "module",
+  "description": "Local HomeExchange request viewer.",
+  "scripts": {
+    "start": "node scripts/serve-viewer.mjs",
+    "test": "node --test test/atlas.test.js"
+  }
+}

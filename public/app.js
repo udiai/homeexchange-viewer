@@ -1,0 +1,442 @@
+import {
+  applyFilters,
+  dateBounds,
+  excelRowsToBackup,
+  loadBackupJson,
+  normalizeBackup,
+  toCsv,
+  uniqueSorted,
+} from "./atlas.js";
+
+const state = {
+  requests: [],
+  extras: {},
+  countries: [],
+  statuses: [],
+  directions: [],
+  types: [],
+  selectedCountries: [],
+  selectedStatuses: [],
+  selectedDirections: [],
+  selectedTypes: [],
+  sourceLabel: "",
+};
+
+const els = {
+  banner: document.getElementById("banner"),
+  metrics: document.getElementById("metrics"),
+  rangeStart: document.getElementById("rangeStart"),
+  rangeEnd: document.getElementById("rangeEnd"),
+  includeUndated: document.getElementById("includeUndated"),
+  countryChips: document.getElementById("countryChips"),
+  countrySearch: document.getElementById("countrySearch"),
+  countryMenu: document.getElementById("countryMenu"),
+  statusChips: document.getElementById("statusChips"),
+  directionChips: document.getElementById("directionChips"),
+  typeChips: document.getElementById("typeChips"),
+  searchBox: document.getElementById("searchBox"),
+  timeline: document.getElementById("timeline"),
+  dataTable: document.getElementById("dataTable"),
+  undatedBox: document.getElementById("undatedBox"),
+  undatedTable: document.getElementById("undatedTable"),
+  downloadCsv: document.getElementById("downloadCsv"),
+  fileInput: document.getElementById("fileInput"),
+  filterNote: document.getElementById("filterNote"),
+  detailsSection: document.getElementById("detailsSection"),
+  detailSelect: document.getElementById("detailSelect"),
+  details: document.getElementById("details"),
+  savedExtras: document.getElementById("savedExtras"),
+  customLinks: document.getElementById("customLinks"),
+  ratingsNote: document.getElementById("ratingsNote"),
+  sidebar: document.getElementById("sidebar"),
+  sidebarToggle: document.getElementById("sidebarToggle"),
+};
+
+function showBanner(text, kind = "ok") {
+  els.banner.hidden = false;
+  els.banner.className = `banner${kind === "ok" ? "" : ` ${kind}`}`;
+  els.banner.textContent = text;
+}
+
+function formatValue(value) {
+  return value === null || value === undefined || value === "" ? "" : String(value);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function preview(value, limit = 80) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
+}
+
+function selectedFromChips(values, selected) {
+  return selected.length ? selected : values;
+}
+
+function renderChipBox(container, values, selected, onChange) {
+  container.innerHTML = "";
+  for (const value of selected) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip";
+    chip.textContent = `${value} ×`;
+    chip.addEventListener("click", () => {
+      onChange(selected.filter((item) => item !== value));
+    });
+    container.appendChild(chip);
+  }
+}
+
+function renderCountryMenu() {
+  const query = els.countrySearch.value.trim().toLowerCase();
+  const remaining = state.countries.filter(
+    (country) => !state.selectedCountries.includes(country) && country.toLowerCase().includes(query),
+  );
+  els.countryMenu.innerHTML = "";
+  els.countryMenu.hidden = remaining.length === 0;
+  for (const country of remaining) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = country;
+    button.addEventListener("click", () => {
+      state.selectedCountries = [...state.selectedCountries, country].sort();
+      els.countrySearch.value = "";
+      renderFilters();
+      render();
+    });
+    els.countryMenu.appendChild(button);
+  }
+}
+
+function renderFilters() {
+  renderChipBox(els.countryChips, state.countries, state.selectedCountries, (next) => {
+    state.selectedCountries = next;
+    renderFilters();
+    render();
+  });
+  renderChipBox(els.statusChips, state.statuses, state.selectedStatuses, (next) => {
+    state.selectedStatuses = next;
+    renderFilters();
+    render();
+  });
+  renderChipBox(els.directionChips, state.directions, state.selectedDirections, (next) => {
+    state.selectedDirections = next;
+    renderFilters();
+    render();
+  });
+  renderChipBox(els.typeChips, state.types, state.selectedTypes, (next) => {
+    state.selectedTypes = next;
+    renderFilters();
+    render();
+  });
+  renderCountryMenu();
+}
+
+function currentFilters() {
+  return {
+    rangeStart: els.rangeStart.value,
+    rangeEnd: els.rangeEnd.value,
+    countries: selectedFromChips(state.countries, state.selectedCountries),
+    statuses: selectedFromChips(state.statuses, state.selectedStatuses),
+    directions: state.directions.length
+      ? selectedFromChips(state.directions, state.selectedDirections)
+      : null,
+    types: selectedFromChips(state.types, state.selectedTypes),
+    includeUndated: els.includeUndated.checked,
+    search: els.searchBox.value,
+  };
+}
+
+function monthLabel(iso) {
+  if (!iso) return "—";
+  const date = new Date(`${iso}T00:00:00Z`);
+  return date.toLocaleString("en", { month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+function renderTable(table, rows, columns) {
+  const thead = `<thead><tr>${columns.map((col) => `<th>${col.label}</th>`).join("")}</tr></thead>`;
+  const body = rows
+    .map((row) => {
+      const cells = columns
+        .map((col) => {
+          const value = col.value(row);
+          return `<td class="${col.className || ""}">${value}</td>`;
+        })
+        .join("");
+      return `<tr>${cells}</tr>`;
+    })
+    .join("");
+  table.innerHTML = `${thead}<tbody>${body}</tbody>`;
+}
+
+function linkCell(url, label) {
+  if (!url) return "";
+  return `<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`;
+}
+
+function renderTimeline(rows) {
+  const dated = rows.filter((row) => row.hasDates);
+  if (!window.Plotly) {
+    els.timeline.textContent = "Timeline library is still loading.";
+    return;
+  }
+  if (!dated.length) {
+    window.Plotly.purge(els.timeline);
+    els.timeline.textContent = "No dated requests match the selected filters.";
+    return;
+  }
+  const countries = uniqueSorted(dated.map((row) => row.country));
+  const traces = countries.map((country) => {
+    const group = dated.filter((row) => row.country === country);
+    return {
+      type: "bar",
+      orientation: "h",
+      name: country,
+      y: group.map((row) => row.nameCity),
+      x: group.map((row) => Date.parse(`${row.end}T00:00:00Z`) - Date.parse(`${row.start}T00:00:00Z`)),
+      base: group.map((row) => row.start),
+      customdata: group.map((row) => [row.start, row.end, row.status, row.direction, row.type, row.nights]),
+      hovertemplate:
+        "%{y}<br>%{customdata[0]} → %{customdata[1]}<br>%{customdata[2]} · %{customdata[3]} · %{customdata[4]}<br>Nights: %{customdata[5]}<extra>" +
+        country +
+        "</extra>",
+    };
+  });
+  const height = Math.max(420, 90 + dated.length * 22);
+  window.Plotly.react(
+    els.timeline,
+    traces,
+    {
+      title: "Home Exchange Requests Timeline",
+      barmode: "overlay",
+      height,
+      margin: { l: 180, r: 20, t: 50, b: 50 },
+      xaxis: { title: "Date", type: "date" },
+      yaxis: { title: "Exchange", autorange: "reversed", automargin: true },
+      legend: { title: { text: "Country" }, orientation: "v", x: 1.02, y: 1 },
+      showlegend: true,
+    },
+    { responsive: true, displaylogo: false },
+  );
+}
+
+function renderDetails(rows) {
+  if (!rows.length) {
+    els.detailsSection.hidden = true;
+    return;
+  }
+  els.detailsSection.hidden = false;
+  const previous = els.detailSelect.value;
+  els.detailSelect.innerHTML = rows
+    .map(
+      (row, index) =>
+        `<option value="${index}">${row.name} · ${row.city} · ${row.status} · ${row.start || "no dates"}</option>`,
+    )
+    .join("");
+  if (previous && Number(previous) < rows.length) els.detailSelect.value = previous;
+  const row = rows[Number(els.detailSelect.value) || 0];
+  els.details.innerHTML = `
+    <div>
+      ${row.photo ? `<img src="${row.photo}" alt="Home photo" />` : "<p class='help'>No photo saved for this request.</p>"}
+      <p>${linkCell(row.link, "Open home listing")}</p>
+      <p>${linkCell(row.conversationLink, "Open conversation")}</p>
+      <p>${linkCell(row.hostProfile, "Open host profile")}</p>
+    </div>
+    <div>
+      <p><strong>${row.name}</strong> · ${row.city}, ${row.country}</p>
+      <p>${row.status || "—"} · ${row.direction || "—"} · ${row.type} · Reciprocal: ${row.reciprocal || "—"} · type inferred: ${row.typeInferred ? "yes" : "no"}${row.typeOverridden ? " · type overridden in the backup" : ""}</p>
+      <p>Stay: ${row.start || "—"} → ${row.end || "—"} · Nights: ${formatValue(row.nights) || "—"} · Guests: ${formatValue(row.guests) || "—"} · Points: ${formatValue(row.points) || "—"}</p>
+      <p>Started by: ${row.startedBy || "—"} · Last message: ${row.lastMessage || "—"} · My rating: ${formatValue(row.myRating) || "—"}</p>
+      <p>Bedroom: ${formatValue(row.bedroom) || "—"} · Bathrooms: ${formatValue(row.bathrooms) || "—"} · Max People: ${formatValue(row.maxPeople) || "—"} · Sqr Meters: ${formatValue(row.sqrMeters) || "—"} · Stars: ${formatValue(row.stars) || "—"}</p>
+      ${row.property ? `<p>Home: ${row.property}</p>` : ""}
+      ${row.summary ? `<p class="help">${row.summary}</p>` : ""}
+      ${row.message ? `<p><strong>Message</strong></p><p>${escapeHtml(row.message)}</p>` : ""}
+      ${row.review ? `<p><strong>Saved note</strong></p><p>${escapeHtml(row.review)}</p>` : ""}
+    </div>
+  `;
+}
+
+function render() {
+  const rows = applyFilters(state.requests, currentFilters());
+  const dated = rows.filter((row) => row.hasDates);
+  const undated = rows.filter((row) => !row.hasDates);
+  els.metrics.hidden = false;
+  document.getElementById("metricTotal").textContent = String(rows.length);
+  document.getElementById("metricCountries").textContent = String(uniqueSorted(rows.map((row) => row.country)).length);
+  document.getElementById("metricRange").textContent = dated.length
+    ? `${monthLabel(dated.reduce((min, row) => (row.start < min ? row.start : min), dated[0].start))} - ${monthLabel(dated.reduce((max, row) => (row.end > max ? row.end : max), dated[0].end))}`
+    : "No dates";
+  els.filterNote.textContent = `${rows.length} of ${state.requests.length} requests match the current filters${undated.length ? ` · ${undated.length} without dates` : ""}. Date filter uses overlap.`;
+
+  renderTimeline(rows);
+
+  els.undatedBox.hidden = undated.length === 0;
+  renderTable(els.undatedTable, undated, [
+    { label: "Name", value: (row) => row.name },
+    { label: "City", value: (row) => row.city },
+    { label: "Country", value: (row) => row.country },
+    { label: "Status", value: (row) => row.status },
+    { label: "Direction", value: (row) => row.direction },
+    { label: "Type", value: (row) => row.type },
+    { label: "Guests", value: (row) => formatValue(row.guests) },
+    { label: "Last Message", value: (row) => row.lastMessage || "" },
+    { label: "Conversation", value: (row) => linkCell(row.conversationLink, "Open") },
+  ]);
+
+  renderTable(els.dataTable, rows, [
+    { label: "Name", value: (row) => row.name },
+    { label: "City", value: (row) => row.city },
+    { label: "Country", value: (row) => row.country },
+    { label: "From Date", value: (row) => row.start || "" },
+    { label: "Until Date", value: (row) => row.end || "" },
+    { label: "Nights", value: (row) => formatValue(row.nights) },
+    { label: "Bedroom", value: (row) => formatValue(row.bedroom) },
+    { label: "Bathrooms", value: (row) => formatValue(row.bathrooms) },
+    { label: "Max People", value: (row) => formatValue(row.maxPeople) },
+    { label: "Sqr Meters", value: (row) => formatValue(row.sqrMeters) },
+    { label: "Stars", value: (row) => formatValue(row.stars) },
+    { label: "Points", value: (row) => formatValue(row.points) },
+    { label: "Reciprocal", value: (row) => row.reciprocal },
+    { label: "Link", value: (row) => linkCell(row.link, "Link") },
+    { label: "Status", value: (row) => row.status },
+    { label: "Direction", value: (row) => row.direction },
+    { label: "Type", value: (row) => row.type },
+    { label: "Type Inferred", value: (row) => (row.typeInferred ? "Yes" : "No") },
+    { label: "Guests", value: (row) => formatValue(row.guests) },
+    { label: "Started By", value: (row) => row.startedBy },
+    { label: "Last Message", value: (row) => row.lastMessage || "" },
+    { label: "Conversation", value: (row) => linkCell(row.conversationLink, "Open") },
+    { label: "Photo", value: (row) => (row.photo ? linkCell(row.photo, "Photo") : "") },
+    { label: "Message", value: (row) => escapeHtml(preview(row.message)), className: "message" },
+    { label: "Cleaning Fee", value: (row) => row.cleaningFee },
+  ]);
+
+  renderDetails(rows);
+  els.downloadCsv.onclick = () => {
+    const blob = new Blob([toCsv(rows)], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "homeexchange_filtered.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+}
+
+function applyLoadedBackup(payload, sourceLabel, isSample) {
+  const normalized = normalizeBackup(loadBackupJson(payload));
+  state.requests = normalized.requests;
+  state.extras = normalized.extras;
+  state.sourceLabel = sourceLabel;
+  state.countries = uniqueSorted(state.requests.map((row) => row.country));
+  state.statuses = uniqueSorted(state.requests.map((row) => row.status));
+  state.directions = uniqueSorted(state.requests.map((row) => row.direction));
+  state.types = uniqueSorted(state.requests.map((row) => row.type));
+  state.selectedCountries = [...state.countries];
+  state.selectedStatuses = [...state.statuses];
+  state.selectedDirections = [...state.directions];
+  state.selectedTypes = [...state.types];
+
+  const bounds = dateBounds(state.requests);
+  els.rangeStart.value = bounds.min || "";
+  els.rangeEnd.value = bounds.max || "";
+  els.rangeStart.min = bounds.min || "";
+  els.rangeEnd.max = bounds.max || "";
+
+  const undated = state.requests.filter((row) => !row.hasDates).length;
+  if (isSample) {
+    showBanner(
+      `Showing the tiny sample dataset (${state.requests.length} requests). Place the real backup at data/exchange-atlas-live-backup.json to load every request.`,
+      "warn",
+    );
+  } else {
+    showBanner(
+      `✅ File loaded successfully! ${state.requests.length} requests from ${sourceLabel}${undated ? ` · ${undated} without dates` : ""}.`,
+    );
+  }
+
+  const links = state.extras.customLinks || [];
+  const ratingCount = Object.keys(state.extras.myRatings || {}).length;
+  const overrideCount = Object.keys(state.extras.requestOverrides || {}).length;
+  els.savedExtras.hidden = !(links.length || ratingCount || overrideCount);
+  els.customLinks.innerHTML = links
+    .map((link) => `<p><a href="${link.url}" target="_blank" rel="noreferrer">${link.name}</a></p>`)
+    .join("");
+  els.ratingsNote.textContent = [
+    ratingCount ? `${ratingCount} saved home rating(s)` : "",
+    overrideCount ? `${overrideCount} request override(s) applied` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  renderFilters();
+  render();
+}
+
+async function fetchJson(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Could not load ${url}`);
+  return response.json();
+}
+
+async function loadDefaultData() {
+  const candidates = [
+    ["/local-data/exchange-atlas-live-backup.json", "exchange-atlas-live-backup.json", false],
+    ["./sample-exchange-atlas.json", "sample-exchange-atlas.json", true],
+  ];
+  for (const [url, label, isSample] of candidates) {
+    try {
+      const payload = await fetchJson(url);
+      applyLoadedBackup(payload, label, isSample);
+      return;
+    } catch (error) {
+      // Try the next local source.
+    }
+  }
+  showBanner("No local backup found. Upload an Exchange Atlas JSON file or Excel file to begin.", "warn");
+}
+
+async function handleFile(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".json")) {
+    const payload = JSON.parse(await file.text());
+    applyLoadedBackup(payload, file.name, false);
+    return;
+  }
+  if (!window.XLSX) throw new Error("Excel reader is still loading. Try again in a moment.");
+  const workbook = window.XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const rows = window.XLSX.utils.sheet_to_json(sheet, { defval: null });
+  applyLoadedBackup(excelRowsToBackup(rows), file.name, false);
+}
+
+els.fileInput.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    await handleFile(file);
+  } catch (error) {
+    showBanner(`❌ Error loading file: ${error.message}`, "error");
+  }
+});
+
+for (const element of [els.rangeStart, els.rangeEnd, els.includeUndated, els.searchBox, els.detailSelect]) {
+  element.addEventListener("input", render);
+  element.addEventListener("change", render);
+}
+
+els.countrySearch.addEventListener("input", renderCountryMenu);
+els.sidebarToggle.addEventListener("click", () => {
+  els.sidebar.classList.toggle("collapsed");
+});
+
+if (window.matchMedia("(max-width: 860px)").matches) {
+  els.sidebar.classList.add("collapsed");
+}
+
+loadDefaultData();

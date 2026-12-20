@@ -1,0 +1,26 @@
+# Personal Exchange Atlas backups, Excel files, and exports — never commit
+data/*.json
+!data/sample-exchange-atlas.json
+uploads/
+*.xlsx
+*.xls
+*.csv
+he-viewer/
+
+# Screenshots or recordings of the real inbox
+artifacts/
+screenshots/
+
+# Python / Node / Wrangler
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+node_modules/
+.wrangler/
+.dev.vars
+
+# OS
+.DS_Store
+Thumbs.db

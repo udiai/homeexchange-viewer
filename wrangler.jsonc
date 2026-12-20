@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "homeexchange-viewer",
+  "main": "./src/index.js",
+  "compatibility_date": "2026-12-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public/",
+    "binding": "ASSETS",
+    "run_worker_first": ["/local-data/*", "/data/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+  // Future Apps49 host, after an explicit deploy decision and access control:
+  // "routes": [{ "pattern": "homeexchange.apps49.com", "custom_domain": true }]
+}

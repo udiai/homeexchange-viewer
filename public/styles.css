@@ -235,6 +235,27 @@ select {
   font-weight: 700;
 }
 
+#dataTable th.sticky,
+#dataTable td.sticky {
+  position: sticky;
+  z-index: 2;
+  background: #fff;
+}
+
+#dataTable th.sticky {
+  z-index: 4;
+  background: #f7f8fb;
+}
+
+#dataTable tr.selected td.sticky {
+  background: #fff4cc;
+}
+
+#dataTable th.sticky:nth-child(5),
+#dataTable td.sticky:nth-child(5) {
+  box-shadow: 2px 0 0 #e4e7ee;
+}
+
 .table-wrap {
   overflow: auto;
   border: 1px solid var(--line);

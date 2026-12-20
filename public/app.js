@@ -165,14 +165,21 @@ function monthLabel(iso) {
   return date.toLocaleString("en", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+const IDENTITY_COLUMN_COUNT = 5;
+
 function renderTable(table, rows, columns) {
-  const thead = `<thead><tr>${columns.map((col) => `<th>${col.label}</th>`).join("")}</tr></thead>`;
+  const thead = `<thead><tr>${columns
+    .map((col, index) => `<th class="${index < IDENTITY_COLUMN_COUNT && table.id === "dataTable" ? "sticky" : ""}">${col.label}</th>`)
+    .join("")}</tr></thead>`;
   const body = rows
     .map((row) => {
       const cells = columns
-        .map((col) => {
+        .map((col, index) => {
           const value = col.value(row);
-          return `<td class="${col.className || ""}">${value}</td>`;
+          const classes = [col.className || "", index < IDENTITY_COLUMN_COUNT && table.id === "dataTable" ? "sticky" : ""]
+            .filter(Boolean)
+            .join(" ");
+          return `<td class="${classes}">${value}</td>`;
         })
         .join("");
       const selected = row.id && row.id === state.selectedRequestId ? " selected" : "";
@@ -180,6 +187,21 @@ function renderTable(table, rows, columns) {
     })
     .join("");
   table.innerHTML = `${thead}<tbody>${body}</tbody>`;
+  if (table.id === "dataTable") pinIdentityColumns(table);
+}
+
+function pinIdentityColumns(table) {
+  const headers = [...table.querySelectorAll("thead th")].slice(0, IDENTITY_COLUMN_COUNT);
+  let left = 0;
+  headers.forEach((header, index) => {
+    header.style.left = `${left}px`;
+    table.querySelectorAll("tbody tr").forEach((row) => {
+      const cell = row.children[index];
+      if (cell) cell.style.left = `${left}px`;
+    });
+    left += header.offsetWidth;
+  });
+  table.dataset.stickyWidth = String(left);
 }
 
 function requestById(id) {
@@ -229,7 +251,8 @@ function jumpToTableRow(requestId) {
     if (wrap) {
       wrap.scrollTop = Math.max(0, tableRow.offsetTop - wrap.clientHeight / 2);
       if (conversationCell) {
-        wrap.scrollLeft = Math.max(0, conversationCell.offsetLeft - 24);
+        const stickyWidth = Number(els.dataTable.dataset.stickyWidth || 0);
+        wrap.scrollLeft = Math.max(0, conversationCell.offsetLeft - stickyWidth - 12);
       }
     }
   }

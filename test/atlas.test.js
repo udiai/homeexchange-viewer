@@ -52,3 +52,8 @@ test("Atlas fields map onto the old table columns", () => {
   assert.equal(jordan.reciprocal, "N");
   assert.equal(jordan.typeInferred, true);
 });
+
+test("sample requests keep conversation links for timeline actions", () => {
+  const { requests } = normalizeBackup(loadBackupJson(sample));
+  assert.equal(requests.every((row) => row.conversationLink.startsWith("https://example.com/conversations/")), true);
+});

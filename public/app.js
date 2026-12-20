@@ -20,6 +20,12 @@ const state = {
   selectedDirections: [],
   selectedTypes: [],
   sourceLabel: "",
+  filteredRows: [],
+  hoveredRequestId: "",
+  lastHoveredRequestId: "",
+  selectedRequestId: "",
+  menuRequestId: "",
+  menuLockUntil: 0,
 };
 
 const els = {
@@ -50,6 +56,7 @@ const els = {
   ratingsNote: document.getElementById("ratingsNote"),
   sidebar: document.getElementById("sidebar"),
   sidebarToggle: document.getElementById("sidebarToggle"),
+  timelineMenu: document.getElementById("timelineMenu"),
 };
 
 function showBanner(text, kind = "ok") {
@@ -168,10 +175,103 @@ function renderTable(table, rows, columns) {
           return `<td class="${col.className || ""}">${value}</td>`;
         })
         .join("");
-      return `<tr>${cells}</tr>`;
+      const selected = row.id && row.id === state.selectedRequestId ? " selected" : "";
+      return `<tr class="${selected.trim()}" data-request-id="${escapeHtml(row.id)}">${cells}</tr>`;
     })
     .join("");
   table.innerHTML = `${thead}<tbody>${body}</tbody>`;
+}
+
+function requestById(id) {
+  return state.filteredRows.find((row) => row.id === id) || state.requests.find((row) => row.id === id) || null;
+}
+
+function requestIdFromPlotPoint(point) {
+  if (!point) return "";
+  if (Array.isArray(point.customdata) && point.customdata[0]) return String(point.customdata[0]);
+  if (point.data?.ids && point.pointIndex != null) return String(point.data.ids[point.pointIndex] || "");
+  return "";
+}
+
+function hideTimelineMenu() {
+  els.timelineMenu.hidden = true;
+  state.menuRequestId = "";
+}
+
+function showTimelineMenu(request, clientX, clientY) {
+  if (!request) return;
+  state.menuRequestId = request.id;
+  state.menuLockUntil = Date.now() + 500;
+  const conversationButton = els.timelineMenu.querySelector('[data-action="open-conversation"]');
+  conversationButton.disabled = !request.conversationLink;
+  els.timelineMenu.hidden = false;
+  const menuWidth = els.timelineMenu.offsetWidth || 190;
+  const menuHeight = els.timelineMenu.offsetHeight || 80;
+  const left = Math.min(clientX, window.innerWidth - menuWidth - 8);
+  const top = Math.min(clientY, window.innerHeight - menuHeight - 8);
+  els.timelineMenu.style.left = `${Math.max(8, left)}px`;
+  els.timelineMenu.style.top = `${Math.max(8, top)}px`;
+}
+
+function jumpToTableRow(requestId) {
+  const request = requestById(requestId);
+  if (!request) return;
+  state.selectedRequestId = request.id;
+  hideTimelineMenu();
+
+  const tableRow = els.dataTable.querySelector(`tr[data-request-id="${CSS.escape(request.id)}"]`);
+  els.dataTable.querySelectorAll("tr.selected").forEach((row) => row.classList.remove("selected"));
+  if (tableRow) {
+    tableRow.classList.add("selected");
+    const wrap = tableRow.closest(".table-wrap");
+    const conversationCell = tableRow.querySelector("td.conversation");
+    wrap?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (wrap) {
+      wrap.scrollTop = Math.max(0, tableRow.offsetTop - wrap.clientHeight / 2);
+      if (conversationCell) {
+        wrap.scrollLeft = Math.max(0, conversationCell.offsetLeft - 24);
+      }
+    }
+  }
+
+  const detailIndex = state.filteredRows.findIndex((row) => row.id === request.id);
+  if (detailIndex >= 0) {
+    els.detailSelect.value = String(detailIndex);
+    renderDetails(state.filteredRows);
+  }
+}
+
+function openConversation(requestId) {
+  const request = requestById(requestId);
+  hideTimelineMenu();
+  if (request?.conversationLink) {
+    window.open(request.conversationLink, "_blank", "noopener,noreferrer");
+  }
+}
+
+function bindTimelineInteractions() {
+  if (!els.timeline || els.timeline.dataset.bound === "1" || typeof els.timeline.on !== "function") {
+    return;
+  }
+  els.timeline.dataset.bound = "1";
+  els.timeline.on("plotly_hover", (event) => {
+    const requestId = requestIdFromPlotPoint(event.points?.[0]);
+    state.hoveredRequestId = requestId;
+    if (requestId) state.lastHoveredRequestId = requestId;
+  });
+  els.timeline.on("plotly_unhover", () => {
+    state.hoveredRequestId = "";
+  });
+  els.timeline.on("plotly_click", (event) => {
+    if (event.event && event.event.button !== 0) return;
+    const requestId = requestIdFromPlotPoint(event.points?.[0]);
+    if (requestId) jumpToTableRow(requestId);
+  });
+}
+
+function timelineBarFromEvent(event) {
+  const stack = document.elementsFromPoint(event.clientX, event.clientY);
+  return stack.find((element) => element.closest?.("g.point")) || null;
 }
 
 function linkCell(url, label) {
@@ -200,9 +300,10 @@ function renderTimeline(rows) {
       y: group.map((row) => row.nameCity),
       x: group.map((row) => Date.parse(`${row.end}T00:00:00Z`) - Date.parse(`${row.start}T00:00:00Z`)),
       base: group.map((row) => row.start),
-      customdata: group.map((row) => [row.start, row.end, row.status, row.direction, row.type, row.nights]),
+      ids: group.map((row) => row.id),
+      customdata: group.map((row) => [row.id, row.start, row.end, row.status, row.direction, row.type, row.nights]),
       hovertemplate:
-        "%{y}<br>%{customdata[0]} → %{customdata[1]}<br>%{customdata[2]} · %{customdata[3]} · %{customdata[4]}<br>Nights: %{customdata[5]}<extra>" +
+        "%{y}<br>%{customdata[1]} → %{customdata[2]}<br>%{customdata[3]} · %{customdata[4]} · %{customdata[5]}<br>Nights: %{customdata[6]}<extra>" +
         country +
         "</extra>",
     };
@@ -220,9 +321,10 @@ function renderTimeline(rows) {
       yaxis: { title: "Exchange", autorange: "reversed", automargin: true },
       legend: { title: { text: "Country" }, orientation: "v", x: 1.02, y: 1 },
       showlegend: true,
+      clickmode: "event",
     },
     { responsive: true, displaylogo: false },
-  );
+  ).then(() => bindTimelineInteractions());
 }
 
 function renderDetails(rows) {
@@ -263,6 +365,10 @@ function renderDetails(rows) {
 
 function render() {
   const rows = applyFilters(state.requests, currentFilters());
+  state.filteredRows = rows;
+  if (state.selectedRequestId && !rows.some((row) => row.id === state.selectedRequestId)) {
+    state.selectedRequestId = "";
+  }
   const dated = rows.filter((row) => row.hasDates);
   const undated = rows.filter((row) => !row.hasDates);
   els.metrics.hidden = false;
@@ -310,7 +416,7 @@ function render() {
     { label: "Guests", value: (row) => formatValue(row.guests) },
     { label: "Started By", value: (row) => row.startedBy },
     { label: "Last Message", value: (row) => row.lastMessage || "" },
-    { label: "Conversation", value: (row) => linkCell(row.conversationLink, "Open") },
+    { label: "Conversation", value: (row) => linkCell(row.conversationLink, "Open"), className: "conversation" },
     { label: "Photo", value: (row) => (row.photo ? linkCell(row.photo, "Photo") : "") },
     { label: "Message", value: (row) => escapeHtml(preview(row.message)), className: "message" },
     { label: "Cleaning Fee", value: (row) => row.cleaningFee },
@@ -385,6 +491,12 @@ async function fetchJson(url) {
 }
 
 async function loadDefaultData() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("sample") === "1") {
+    const payload = await fetchJson("./sample-exchange-atlas.json");
+    applyLoadedBackup(payload, "sample-exchange-atlas.json", true);
+    return;
+  }
   const candidates = [
     ["/local-data/exchange-atlas-live-backup.json", "exchange-atlas-live-backup.json", false],
     ["./sample-exchange-atlas.json", "sample-exchange-atlas.json", true],
@@ -434,6 +546,37 @@ els.countrySearch.addEventListener("input", renderCountryMenu);
 els.sidebarToggle.addEventListener("click", () => {
   els.sidebar.classList.toggle("collapsed");
 });
+
+els.timeline.addEventListener("contextmenu", (event) => {
+  const bar = timelineBarFromEvent(event);
+  const request = requestById(state.hoveredRequestId || state.lastHoveredRequestId);
+  if (!bar && !state.hoveredRequestId) return;
+  if (!request) return;
+  event.preventDefault();
+  event.stopPropagation();
+  showTimelineMenu(request, event.clientX, event.clientY);
+});
+
+els.timelineMenu.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || !state.menuRequestId) return;
+  if (button.dataset.action === "show-row") jumpToTableRow(state.menuRequestId);
+  if (button.dataset.action === "open-conversation") openConversation(state.menuRequestId);
+});
+
+document.addEventListener("click", (event) => {
+  if (Date.now() < state.menuLockUntil) return;
+  if (!els.timelineMenu.hidden && !els.timelineMenu.contains(event.target)) {
+    hideTimelineMenu();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") hideTimelineMenu();
+});
+window.addEventListener("scroll", () => {
+  if (Date.now() < state.menuLockUntil) return;
+  hideTimelineMenu();
+}, true);
 
 if (window.matchMedia("(max-width: 860px)").matches) {
   els.sidebar.classList.add("collapsed");

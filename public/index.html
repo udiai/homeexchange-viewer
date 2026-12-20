@@ -80,7 +80,12 @@
 
       <section>
         <h2>📊 Timeline View</h2>
+        <p class="help">Left-click a bar to jump to its data table row. Right-click a bar to show that row or open the HomeExchange conversation.</p>
         <div id="timeline" class="timeline"></div>
+        <div id="timelineMenu" class="timeline-menu" hidden>
+          <button type="button" data-action="show-row">Show in data table</button>
+          <button type="button" data-action="open-conversation">Open conversation</button>
+        </div>
         <div id="undatedBox" hidden>
           <h3>Requests without dates</h3>
           <p class="help">These requests stay visible because they have no stay window yet.</p>

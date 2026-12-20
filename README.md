@@ -56,3 +56,7 @@ Atlas fields are mapped onto those columns:
 The table also shows status, direction, type, whether the type was inferred, guests, started by, last message date, conversation link, photo, message text, and cleaning fee.
 
 The date filter keeps a stay when **any** of its dates overlap the chosen range. Requests with no dates stay visible unless you hide them in the sidebar.
+
+On the timeline, left-click a bar to highlight that request in the data table and bring its conversation link into view. Right-click a bar for a small menu: show the table row, or open the HomeExchange conversation in a new tab.
+
+To try the viewer with fake sample data only, open `http://localhost:3011/?sample=1`.
